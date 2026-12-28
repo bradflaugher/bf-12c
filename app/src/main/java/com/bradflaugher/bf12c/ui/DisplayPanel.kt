@@ -44,11 +44,9 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.bradflaugher.bf12c.engine.Display
@@ -207,15 +205,13 @@ fun DisplayPanel(
                 programMode -> listing.firstOrNull { it.startsWith(display.main.take(4)) } ?: display.main
                 else -> display.main
             }
-            // The cursor is a drawn block over an invisible trailing digit, not a glyph:
-            // the font has no █, and a fallback glyph changed the width every blink.
+            // The cursor is a drawn block over a trailing non-breaking space, not a glyph:
+            // the font has no █, a fallback glyph changed the width every blink, and a
+            // transparent digit still bled a faint glow shadow under the cursor.
             // The number is always sized as if the cursor were there, so finishing an
             // entry never makes it jump either.
             val showCursor = display.entering || !booted
-            val mainLine = buildAnnotatedString {
-                append(mainText)
-                if (showCursor) withStyle(SpanStyle(color = Color.Transparent, shadow = Shadow.None)) { append(CURSOR_SLOT) }
-            }
+            val mainLine = AnnotatedString(if (showCursor) mainText + CURSOR_SLOT else mainText)
             var mainLayout by remember { mutableStateOf<TextLayoutResult?>(null) }
             FitText(
                 mainLine,
@@ -279,8 +275,8 @@ private fun Annunciators(display: Display, phosphor: Phosphor, toast: String?, e
     }
 }
 
-/** Invisible stand-in the cursor block is drawn over; any digit, the font is monospaced. */
-private const val CURSOR_SLOT = "0"
+/** Blank stand-in the cursor block is drawn over: NBSP has zero contours and matches a digit's advance in VT323. */
+private const val CURSOR_SLOT = "\u00A0"
 
 private val WEEKDAYS = listOf("MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN")
 private val WEEKDAY_NAMES = listOf("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")

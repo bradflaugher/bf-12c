@@ -1,1 +1,1 @@
-MENU › PRIVACY POLICY now opens bf-12c's own website, bradflaugher.github.io/bf-12c, where the policy lives next to the app's home page, screenshots and install notes. Nothing about your data changes: bf-12c still has no network access, asks for no permissions and collects nothing.
+Fixed a faint "0" appearing under the blinking entry cursor while typing a number.

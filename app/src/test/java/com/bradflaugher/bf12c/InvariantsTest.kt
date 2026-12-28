@@ -94,4 +94,67 @@ class InvariantsTest {
             .filter { it.readText().contains("SDK_INT") }.map { it.name }.toList()
         assertTrue("no Build.VERSION.SDK_INT checks: $checks", checks.isEmpty())
     }
+
+    @Test fun cursorSlotUsesBlankMonospaceNbsp() {
+        val displayPanel = File(app, "src/main/java/com/bradflaugher/bf12c/ui/DisplayPanel.kt").readText()
+        assertTrue(
+            "CURSOR_SLOT must be NBSP (\\u00A0) so no ghost digit renders under the blinking cursor",
+            displayPanel.contains("""private const val CURSOR_SLOT = "\u00A0""""),
+        )
+
+        // Verify vt323.ttf maps U+00A0 to an empty glyph with the exact same advance width as '0'.
+        val font = File(app, "src/main/res/font/vt323.ttf").readBytes()
+        fun u16(off: Int) = ((font[off].toInt() and 0xFF) shl 8) or (font[off + 1].toInt() and 0xFF)
+        fun s16(off: Int) = u16(off).toShort().toInt()
+        fun u32(off: Int) = ((font[off].toInt() and 0xFF) shl 24) or
+            ((font[off + 1].toInt() and 0xFF) shl 16) or
+            ((font[off + 2].toInt() and 0xFF) shl 8) or
+            (font[off + 3].toInt() and 0xFF)
+
+        val tables = (0 until u16(4)).associate { i ->
+            val off = 12 + i * 16
+            String(font, off, 4, Charsets.US_ASCII) to u32(off + 8)
+        }
+        val numHMetrics = u16(tables.getValue("hhea") + 34)
+        val hmtx = tables.getValue("hmtx")
+        fun advance(gid: Int) = u16(hmtx + gid.coerceAtMost(numHMetrics - 1) * 4)
+
+        val cmap = tables.getValue("cmap")
+        val fmt4 = (0 until u16(cmap + 2)).firstNotNullOf { i ->
+            val rec = cmap + 4 + i * 8
+            val sub = cmap + u32(rec + 4)
+            if (u16(sub) == 4) sub else null
+        }
+        val segCount = u16(fmt4 + 6) / 2
+        val endBase = fmt4 + 14
+        val startBase = endBase + segCount * 2 + 2
+        val deltaBase = startBase + segCount * 2
+        val roBase = deltaBase + segCount * 2
+        fun glyphId(cp: Int): Int {
+            for (i in 0 until segCount) {
+                val start = u16(startBase + i * 2)
+                val end = u16(endBase + i * 2)
+                if (cp in start..end) {
+                    val ro = u16(roBase + i * 2)
+                    return if (ro == 0) (cp + s16(deltaBase + i * 2)) and 0xFFFF
+                    else {
+                        val g = u16(roBase + i * 2 + ro + (cp - start) * 2)
+                        if (g == 0) 0 else (g + s16(deltaBase + i * 2)) and 0xFFFF
+                    }
+                }
+            }
+            return 0
+        }
+
+        val zeroGid = glyphId('0'.code)
+        val nbspGid = glyphId(0x00A0)
+        assertTrue("vt323.ttf must define NBSP", nbspGid != 0)
+        assertEquals("NBSP must match '0' advance width", advance(zeroGid), advance(nbspGid))
+
+        val locFmt = s16(tables.getValue("head") + 50)
+        val loca = tables.getValue("loca")
+        fun glyfLen(gid: Int) = if (locFmt == 0) (u16(loca + (gid + 1) * 2) - u16(loca + gid * 2)) * 2
+        else u32(loca + (gid + 1) * 4) - u32(loca + gid * 4)
+        assertEquals("NBSP glyph must have zero outline bytes", 0, glyfLen(nbspGid))
+    }
 }
